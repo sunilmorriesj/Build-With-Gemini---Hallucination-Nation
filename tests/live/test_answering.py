@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from conftest import DRAFT_OK, VERIFIED, FakeKB, FakeTextModel, chunk
 from voice_agent.config import Settings
 from voice_agent.live import GeminiTextModel, GroundedAnswerer
@@ -550,6 +552,75 @@ async def test_the_main_text_model_is_asked_first_again_after_a_while(monkeypatc
     model._slow_until = 0.0
     await model.generate_json("p", schema={})
     assert models.asked[-1] == "main"
+
+
+class _FailingModels:
+    """Raises `error` on the first `fail` calls, then answers."""
+
+    def __init__(self, error: Exception, fail: int) -> None:
+        self.asked: list[str] = []
+        self._error, self._fail = error, fail
+
+    async def generate_content(self, **kwargs: object):
+        from types import SimpleNamespace
+
+        self.asked.append(str(kwargs.get("model")))
+        if len(self.asked) <= self._fail:
+            raise self._error
+        return SimpleNamespace(text='{"ok": true}', usage_metadata=None)
+
+
+def _failing_model(error: Exception, fail: int) -> tuple[GeminiTextModel, _FailingModels]:
+    from types import SimpleNamespace
+
+    models = _FailingModels(error, fail)
+    settings = Settings(
+        _env_file=None,
+        gemini_api_key="k",
+        google_genai_use_vertexai=False,
+        text_model="main",
+        text_fallback_model="light",
+    )
+    client = SimpleNamespace(aio=SimpleNamespace(models=models))
+    return GeminiTextModel(settings, client=client), models
+
+
+def _api_error(code: int) -> Exception:
+    from google.genai import errors
+
+    cls = errors.ServerError if code >= 500 else errors.ClientError
+    return cls(code, {"error": {"code": code, "message": "x", "status": "X"}})
+
+
+async def test_a_rate_limited_text_call_is_asked_again_of_the_fallback_model():
+    model, models = _failing_model(_api_error(429), fail=1)
+    assert await model.generate_json("p", schema={}) == {"ok": True}
+    assert models.asked == ["main", "light"]
+    # The main model is still rate-limited, so the fallback is asked first for a while.
+    await model.generate_json("p", schema={})
+    assert models.asked[-1] == "light"
+
+
+async def test_an_overloaded_server_is_asked_again_of_the_fallback_model():
+    model, models = _failing_model(_api_error(503), fail=1)
+    assert await model.generate_json("p", schema={}) == {"ok": True}
+    assert models.asked == ["main", "light"]
+
+
+async def test_a_bad_request_is_not_asked_again():
+    from google.genai import errors
+
+    model, models = _failing_model(_api_error(400), fail=1)
+    with pytest.raises(errors.ClientError):
+        await model.generate_json("p", schema={})
+    assert models.asked == ["main"]
+
+
+async def test_two_rate_limited_calls_end_the_lookup_without_a_gap(kb: FakeKB):
+    model, models = _failing_model(_api_error(429), fail=5)
+    result = await GroundedAnswerer(kb, model).answer("q?", language="en", session_id="s1")
+    assert result.failed is True and models.asked == ["main", "light"]
+    assert kb.gaps == []
 
 
 class RecordingReporter:

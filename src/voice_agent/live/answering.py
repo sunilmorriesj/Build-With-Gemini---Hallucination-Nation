@@ -13,7 +13,7 @@ from decimal import Decimal
 from typing import Any
 
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 from voice_agent.clock import local_today
 from voice_agent.config import Settings
@@ -455,6 +455,11 @@ TEXT_CALL_ATTEMPTS = 2
 SLOW_MODEL_SECONDS = 300.0
 
 
+def _busy(exc: errors.APIError) -> bool:
+    """True for a rate limit (429) or a server error (5xx): worth asking another model."""
+    return exc.code == 429 or (exc.code or 0) >= 500
+
+
 class GeminiTextModel:
     """`contracts.TextModel` backed by google-genai structured JSON output."""
 
@@ -507,8 +512,14 @@ class GeminiTextModel:
                         model=model, contents=prompt, config=config
                     )
                 break
-            except TimeoutError:
-                logger.warning("text model %s timed out (attempt %d)", model, attempt + 1)
+            except (TimeoutError, errors.APIError) as exc:
+                # A rate limit (429) or an overloaded server (5xx) is treated like a hang:
+                # the quota is per model, so the fallback usually still answers. Any other
+                # error (a bad request, a refused key) would fail again, so it ends the lookup.
+                if isinstance(exc, errors.APIError) and not _busy(exc):
+                    raise
+                reason = "timed out" if isinstance(exc, TimeoutError) else f"busy ({exc.code})"
+                logger.warning("text model %s %s (attempt %d)", model, reason, attempt + 1)
                 if model == self._model and self._fallback:
                     self._slow_until = time.monotonic() + SLOW_MODEL_SECONDS
                 if attempt + 1 == len(models):
