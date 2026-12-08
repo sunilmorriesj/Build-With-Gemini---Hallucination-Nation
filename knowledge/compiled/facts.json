@@ -216,6 +216,24 @@
     }
   },
   {
+    "entry_id": "spec-cardiora-read",
+    "version": "1.0.0",
+    "title": "Cardiora Read specifications",
+    "type": "product_spec",
+    "entity": "cardiora-read",
+    "status": "draft",
+    "effective_from": "2026-09-01",
+    "effective_to": null,
+    "facts": {
+      "category": "ECG report viewer tablet",
+      "display_inches": 10.1,
+      "battery_hours": 9,
+      "connectivity": "Wi-Fi and Bluetooth 5.2",
+      "weight_g": 520,
+      "ip_rating": "IP52"
+    }
+  },
+  {
     "entry_id": "ts-cardiora-hub-h14",
     "version": "1.0.0",
     "title": "Cardiora Hub error H14: SIM card not detected",
