@@ -26,6 +26,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from voice_agent.clock import LOCAL_TIME
 from voice_agent.workflows.docstore import DocStore, create_numbered
 from voice_agent.workflows.entitlement import Asset
 from voice_agent.workflows.slots import VisitWindow
@@ -99,10 +100,16 @@ class OpsBackends:
 
     # -- asset register ----------------------------------------------------
 
-    def asset(self, serial: str) -> Asset | None:
+    def asset(self, serial: str, *, on: date | None = None) -> Asset | None:
+        """The device's record. `on` is the day it is judged on (default today): the
+        recent demo devices' dates follow that day, see `_keep_recent`."""
         self._seed()
         fields = self._store.get(ASSETS, serial)
-        return Asset.model_validate(fields) if fields else None
+        if not fields:
+            return None
+        if serial in RECENT_DEMO_SERIALS:
+            fields = _keep_recent(fields, on or self._clock().astimezone(LOCAL_TIME).date())
+        return Asset.model_validate(fields)
 
     def serials(self) -> list[str]:
         self._seed()
@@ -556,6 +563,25 @@ DEMO_CLINICS: list[dict[str, Any]] = [
         "address": "Demo Street 3, Gadag (invented)",
     },
 ]
+# The demo devices for return demos were "just delivered" on DEMO_DAY. On a later day
+# their invoice and delivery dates move forward by the same number of days, so a
+# dead-on-arrival return can still be shown. Read time, not seed time, because a store
+# seeded earlier (Firestore on the live site) keeps the dates it was given.
+DEMO_DAY = date(2026, 12, 6)
+RECENT_DEMO_SERIALS = frozenset({"P12-700118", "P12-700264"})
+
+
+def _keep_recent(fields: dict[str, Any], today: date) -> dict[str, Any]:
+    shift = today - DEMO_DAY
+    if shift.days <= 0:
+        return fields
+    moved = dict(fields)
+    for name in ("invoice_date", "delivery_date"):
+        if moved.get(name):
+            moved[name] = (date.fromisoformat(str(moved[name])[:10]) + shift).isoformat()
+    return moved
+
+
 DEMO_ASSETS: list[dict[str, Any]] = [
     {
         "serial": "P12-483901",

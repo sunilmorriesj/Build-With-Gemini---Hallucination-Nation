@@ -259,14 +259,16 @@ def _card(
 def _check_return(ctx: StepContext) -> StepResult:
     """Read-only. Run again at execution so the audit log shows the terms that applied."""
     slots = ctx.slots
-    asset = ctx.deps.ops.asset(slots["serial"])
+    # Judged on the day the return was asked for, also when sign-off came days later.
+    asked_on = date.fromisoformat(slots["_as_of"])
+    asset = ctx.deps.ops.asset(slots["serial"], on=asked_on)
     if asset is None:
         raise StepFailed(f"{slots['serial']} is no longer on the asset register")
     decision = check_return(
         asset,
         ctx.deps.facts,
         reason=slots["reason"],
-        today=date.fromisoformat(slots["_as_of"]),
+        today=asked_on,
         box_kept=slots.get("box_and_accessories_kept"),
         sealed=slots.get("sealed_box"),
     )

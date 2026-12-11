@@ -371,3 +371,16 @@ def test_a_refund_runs_only_after_approval_and_is_judged_on_the_day_it_was_asked
     assert rig.store.get(OUTBOX, "NTF-0001")["template"] == "return_refund"
     assert "within 10 working days" in outcome["say"] and "will be quoted" in outcome["say"]
     assert "rupees" not in outcome["say"] and len(outcome["say"].split()) <= SAY_MAX_WORDS
+
+
+def test_the_return_demo_devices_stay_just_delivered_on_a_later_day(rig: Rig) -> None:
+    rig.wait(days=30)  # 5 January 2027: the stored delivery date is a month old
+
+    view = propose(rig, {"serial": NEW, "reason": "doa"})
+
+    assert view["eligibility"]["replace_allowed"] is True
+    device = rig.engine.ops.asset(NEW)
+    assert device is not None and str(device.delivery_date) == "2027-01-02"
+    # Older demo devices keep their dates: their warranty stories depend on them.
+    old = rig.engine.ops.asset(OLD)
+    assert old is not None and str(old.delivery_date) == "2025-03-17"
