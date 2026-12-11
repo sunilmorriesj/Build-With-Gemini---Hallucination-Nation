@@ -8,6 +8,7 @@ condition after the user's yes, never a way round it.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -17,10 +18,16 @@ from voice_agent.contracts import GroundedAnswer
 from voice_agent.live import ToolDispatcher
 from voice_agent.live.tools import FUNCTION_DECLARATIONS
 from voice_agent.workflows.catalog import MODEL_WORKFLOWS, WORKFLOWS
+from voice_agent.workflows.docstore import SqliteDocStore
+from voice_agent.workflows.engine import PlanEngine
+from voice_agent.workflows.facts import load_facts
 from voice_agent.workflows.roles import DEMO_APPROVER
 
 DOA = {"serial": "P12-700118", "reason": "doa", "box_and_accessories_kept": True}
 REFUND = {"serial": "P12-700118", "reason": "unwanted", "sealed_box": False}
+# The demo device P12-700118 was delivered on 3 December 2026, so its return rules depend
+# on the day. The tests run on a fixed day inside the dead-on-arrival window.
+NOON = datetime(2026, 12, 6, 6, 30, tzinfo=UTC)  # 6 December 2026, midday in India
 ORDER = {"clinic_id": "Sharma Clinic", "items": [{"part_number": "EL-50", "qty": 4}]}
 
 
@@ -39,7 +46,8 @@ def make(tickets: FakeTickets, events: list[dict[str, Any]]) -> ToolDispatcher:
         json.dumps(event)  # every event must be JSON-serialisable
         events.append(event)
 
-    return ToolDispatcher(FakeKB(), tickets, NoAnswers(), "s1", "hi", emit)
+    plans = PlanEngine(tickets, SqliteDocStore(), load_facts(), clock=lambda: NOON)
+    return ToolDispatcher(FakeKB(), tickets, NoAnswers(), "s1", "hi", emit, plans=plans)
 
 
 def of_type(events: list[dict[str, Any]], kind: str) -> list[dict[str, Any]]:
