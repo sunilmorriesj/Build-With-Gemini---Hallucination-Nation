@@ -227,7 +227,9 @@ function render() {
   const hold = holdMode();
   const holding = Boolean(s && s.holding);
   let status = holdStatus(s, state) || t(ui.status);
-  if (hold && state === "idle") status = t("holdStart");
+  // Hold-to-talk: before speaking (and after a typed question) the button is pressed and
+  // held, not tapped.
+  if (hold && (state === "idle" || state === "text")) status = t("holdStart");
   if (s && state === "speaking" && s.mic !== "on") status = t("speakingNoMic");
   if (s && state === "micoff" && s.micIssue) {
     status = `${s.micIssue} ${t("typeInstead")}`;
@@ -1872,7 +1874,10 @@ dom.talk.addEventListener("pointerdown", (event) => {
   // A mouse press may start audio, so the first press can open the session and be heard
   // as soon as it is ready. A touch may not until it is lifted: there the first tap
   // opens the session (the click above) and the next press is heard.
+  // The same holds for a session whose microphone is not on yet (a question was typed):
+  // a mouse press turns it on and is heard as soon as it is on.
   if (!session && event.pointerType === "mouse") start(true);
+  else if (event.pointerType === "mouse" && talkAction() === "mic") startMic(session);
   else holdDown();
 });
 for (const name of ["pointerup", "pointercancel", "lostpointercapture", "blur"]) {
@@ -1884,7 +1889,8 @@ for (const name of ["pointerup", "pointercancel", "lostpointercapture", "blur"])
 dom.talk.addEventListener("keydown", (event) => {
   if (!holdMode() || event.repeat || (event.key !== " " && event.key !== "Enter")) return;
   talkPressed = true;
-  holdDown();
+  if (talkAction() === "mic") startMic(session);
+  else holdDown();
 });
 dom.talk.addEventListener("keyup", (event) => {
   if (event.key !== " " && event.key !== "Enter") return;
